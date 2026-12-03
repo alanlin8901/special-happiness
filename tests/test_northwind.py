@@ -1,11 +1,14 @@
 import os
 import pyodbc
+from dotenv import load_dotenv
 
-# MSSQL 連線參數，建議用環境變數管理比較安全
-MSSQL_SERVER = os.getenv("MSSQL_SERVER", "REDACTED")
-MSSQL_DATABASE = os.getenv("MSSQL_DATABASE", "Northwind")
-MSSQL_USER = os.getenv("MSSQL_USER", "llm")
-MSSQL_PASSWORD = os.getenv("MSSQL_PASSWORD", "REDACTED")
+load_dotenv()
+
+# MSSQL 連線參數（請透過 .env 或環境變數設定）
+MSSQL_SERVER = os.getenv("MSSQL_SERVER", "")
+MSSQL_DATABASE = os.getenv("MSSQL_DATABASE", "")
+MSSQL_USER = os.getenv("MSSQL_USER", "")
+MSSQL_PASSWORD = os.getenv("MSSQL_PASSWORD", "")
 
 conn_str = (
     f"DRIVER={{ODBC Driver 18 for SQL Server}};"
@@ -17,6 +20,10 @@ conn_str = (
 )
 
 def main():
+    if not all([MSSQL_SERVER, MSSQL_DATABASE, MSSQL_USER, MSSQL_PASSWORD]):
+        print("請先設定 MSSQL_SERVER、MSSQL_DATABASE、MSSQL_USER 與 MSSQL_PASSWORD 環境變數。")
+        return
+
     try:
         conn = pyodbc.connect(conn_str)
         cursor = conn.cursor()
@@ -32,12 +39,15 @@ def main():
         # 2. 依序列出每個表的欄位與型態
         for table in tables:
             print(f"\n表格: {table}")
-            cursor.execute(f"""
+            cursor.execute(
+                """
                 SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH
                 FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_NAME = '{table}'
+                WHERE TABLE_NAME = ?
                 ORDER BY ORDINAL_POSITION
-            """)
+                """,
+                (table,),
+            )
             columns = cursor.fetchall()
             for col in columns:
                 col_name, data_type, max_len = col
