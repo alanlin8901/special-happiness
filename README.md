@@ -1,207 +1,279 @@
+<div align="center">
+
 # Lab RAG System
 
-A comprehensive RAG (Retrieval-Augmented Generation) system that combines PDF document search, SQL database queries, and LLM-powered AI agents with a web interface.
+**Local-First Hybrid RAG & Multi-Tool AI Agent Platform**
+
+*Combine PDF research paper retrieval, MSSQL semantic search, Python execution, and local LLMs behind an OpenAI-compatible FastAPI backend and Open WebUI.*
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![LangChain](https://img.shields.io/badge/LangChain-Agent-1C3C3C?logo=langchain&logoColor=white)](https://www.langchain.com/)
+[![Milvus](https://img.shields.io/badge/Milvus-Vector_DB-00A1EA)](https://milvus.io/)
+[![Ollama](https://img.shields.io/badge/Ollama-Local_LLM-000000)](https://ollama.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
+
+</div>
+
+---
 
 ## Overview
 
-This project provides:
-- **PDF Document RAG**: Search and retrieve information from research papers stored in Milvus vector database
-- **Database Content Search**: Semantic search over embedded MSSQL textual data
-- **AI Agent Framework**: LangChain-powered agent that can use multiple tools (PDF search, vector search, calculations)
-- **Web Interface**: Open WebUI for easy interaction with the AI system
-- **Vector Search**: Semantic search capabilities for both documents and database content
+**Lab RAG System** is a self-hosted Retrieval-Augmented Generation (RAG) platform designed for laboratory knowledge bases. Running entirely on local infrastructure with **Ollama** and **Milvus**, it allows users to query both unstructured research papers (PDFs) and structured enterprise database records (MSSQL) through a single conversational interface—without sending private data to external cloud APIs.
+
+### Key Capabilities
+
+- **PDF Research Paper RAG** — Parallel PDF ingestion (`PyPDFLoader` + `RecursiveCharacterTextSplitter`) indexed into Milvus for fast semantic citation retrieval.
+- **Database Semantic Search** — Extracts structured records from Microsoft SQL Server (`pyodbc`) and embeds them into a dedicated Milvus collection for natural-language lookup.
+- **Multi-Tool AI Agent** — A LangChain agent orchestrates document search, SQL vector lookup, live Python calculations (`Python_REPL`), and direct LLM reasoning.
+- **OpenAI-Compatible API** — Exposes `/v1/models` and `/v1/chat/completions` (supporting both standard JSON and Server-Sent Events streaming, plus `?raw=true` direct LLM bypass) for drop-in compatibility with **Open WebUI** and OpenAI SDK clients.
+- **100% Local & Private** — Powered by Ollama (`llama3.1:8b` and `nomic-embed-text` by default) and standalone Milvus.
+
+---
 
 ## Architecture
 
-- **Milvus**: Vector database for storing PDF embeddings and MSSQL data embeddings
-- **Ollama**: Local LLM service for text generation and embeddings
-- **FastAPI**: REST API backend implementing OpenAI-compatible endpoints
-- **LangChain**: Agent framework for tool orchestration and reasoning
-- **Open WebUI**: Web interface for chat interactions
+```mermaid
+flowchart LR
+    subgraph Ingestion["Offline / Startup Ingestion"]
+        PDF["PDF Papers<br/>data/pdf/*.pdf"] --> IngestPDF["scripts/ingest_pdfs.py<br/>Parallel Split & Embed"]
+        SQL["MSSQL Server<br/>Structured Tables"] --> IngestSQL["scripts/ingest_sql.py<br/>pyodbc Extract & Embed"]
+        IngestPDF --> Milvus[("Milvus Vector DB<br/>pdf_collection / sql_collection")]
+        IngestSQL --> Milvus
+    end
 
-## Services
+    subgraph Runtime["Query & Agent Runtime"]
+        User["User / Open WebUI"] --> API["FastAPI Server<br/>/v1/chat/completions · /api/chat"]
+        API --> Agent["LangChain Agent<br/>src/chains/agent_chain.py"]
+        Agent --> T1["LabPaperSearch"]
+        Agent --> T2["MSSQLVectorSearch"]
+        Agent --> T3["Python_REPL"]
+        Agent --> T4["LLMAnswer"]
+        T1 --> Milvus
+        T2 --> Milvus
+        Agent <--> Ollama["Ollama Local LLM<br/>Generation & Embeddings"]
+    end
+```
 
-| Service | Container | Ports | Description |
-|---------|-----------|-------|-------------|
-| API | lab-rag-api-alan | 8081:1010 | Main RAG API service |
-| Open WebUI | openwebui-alan | 3001:8080 | Web chat interface |
-| Ollama | ollama-alan | 11434:11434 | Local LLM service |
-| Milvus | milvus-standalone-alan | 19531:19530 | Vector database |
-| MinIO | milvus-minio-alan | 9002:9000, 9003:9001 | Object storage for Milvus |
-| etcd | milvus-etcd-alan | - | Metadata storage for Milvus |
+---
+
+## Agent Tools
+
+The LangChain agent (`src/chains/agent_chain.py`) dynamically selects from four tools depending on the user's query:
+
+| Tool | Source / Engine | Purpose |
+| :--- | :--- | :--- |
+| `LabPaperSearch` | Milvus (`pdf_collection`) | Retrieves top-k relevant snippets from indexed lab PDF papers. |
+| `MSSQLVectorSearch` | Milvus (`sql_collection`) | Performs semantic similarity search over embedded MSSQL records. |
+| `Python_REPL` | Local Python runtime | Runs dynamic calculations, quick data transformations, and numeric verification. |
+| `LLMAnswer` | Ollama (`OLLAMA_MODEL`) | Handles general explanations and synthesis when retrieval is not required. |
+
+---
+
+## Project Structure
+
+```text
+.
+├── src/
+│   ├── config.py                 # Environment-driven configuration (Ollama, Milvus, MSSQL)
+│   ├── app/
+│   │   ├── main.py               # FastAPI entrypoint & CORS setup
+│   │   ├── fastapi_adapter.py    # OpenAI-compatible /v1/models & /v1/chat/completions (SSE)
+│   │   └── chat_routes.py        # Legacy /api/chat endpoint
+│   └── chains/
+│       └── agent_chain.py        # LangChain multi-tool agent & Milvus vector engines
+├── scripts/
+│   ├── ingest_pdfs.py            # Parallel PDF loader, chunker & Milvus indexer
+│   └── ingest_sql.py             # MSSQL table extractor & Milvus indexer
+├── tests/                        # Agent, collection, lab RAG, and smoke tests
+├── docker_entrypoint.sh          # Container startup script (ingestion + uvicorn)
+├── requirements.txt              # Python dependencies
+└── .env.example                  # Environment variable template
+```
+
+---
+
+## Services & Ports
+
+| Service | Container Name | Default Port Mapping | Role |
+| :--- | :--- | :--- | :--- |
+| **RAG API** | `lab-rag-api-alan` | `8081:1010` | FastAPI backend (OpenAI-compatible & `/api/chat`) |
+| **Open WebUI** | `openwebui-alan` | `3001:8080` | Browser chat frontend |
+| **Ollama** | `ollama-alan` | `11434:11434` | Local LLM & embedding inference |
+| **Milvus** | `milvus-standalone-alan` | `19531:19530` | Vector similarity search engine |
+| **MinIO** | `milvus-minio-alan` | `9002:9000`, `9003:9001` | Object storage backend for Milvus |
+| **etcd** | `milvus-etcd-alan` | internal | Metadata storage for Milvus |
+
+---
 
 ## Quick Start
 
 ### Prerequisites
-- Docker and Docker Compose
-- NVIDIA Docker runtime (for GPU support)
-- GPU with CUDA support
 
-### Setup
-1. Clone the repository
-2. Copy and configure environment file:
-   ```bash
-   cp .env.example .env
-   # Edit .env with your configurations
-   ```
-3. Place PDF files in `data/pdf/` directory
-4. Start the services:
-   ```bash
-   docker compose up -d
-   ```
+- **Docker** & **Docker Compose** (NVIDIA Container Toolkit recommended for GPU acceleration)
+- **Python 3.10+** (for local ingestion or running tests outside Docker)
+- Running **Ollama** instance with your chosen chat & embedding models pulled (e.g., `llama3.1:8b`, `nomic-embed-text`)
+
+### 1. Clone & Configure
+
+```bash
+git clone https://github.com/alanlin8901/special-happiness.git
+cd special-happiness
+cp .env.example .env
+```
+
+Edit `.env` to match your Ollama, Milvus, and (optional) MSSQL settings.
+
+### 2. Add Documents & Ingest Vectors
+
+Place research PDFs into `data/pdf/`, then run the ingestion scripts (or let `docker_entrypoint.sh` run them on container startup):
+
+```bash
+# Index PDF documents into Milvus
+python scripts/ingest_pdfs.py
+
+# Index MSSQL records into Milvus (optional)
+python scripts/ingest_sql.py
+```
+
+### 3. Run the API
+
+**With Docker Compose:**
+
+```bash
+docker compose up -d
+```
+
+**Or locally with Uvicorn:**
+
+```bash
+pip install -r requirements.txt
+uvicorn src.app.main:app --host 0.0.0.0 --port 8081 --reload
+```
 
 ### Access Points
-- **Web Interface**: http://localhost:3001
-- **API Endpoint**: http://localhost:8081
-- **Milvus**: localhost:19531
-- **MinIO Console**: http://localhost:9003
+
+- **Open WebUI**: `http://localhost:3001`
+- **FastAPI Server**: `http://localhost:8081` (Swagger docs at `/docs`)
+- **Milvus**: `localhost:19531`
+- **MinIO Console**: `http://localhost:9003`
+
+---
 
 ## API Usage
 
-### OpenAI-Compatible Endpoints
+### Endpoints
 
-#### List Models
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/v1/models` | Lists available model IDs for Open WebUI / OpenAI clients. |
+| `POST` | `/v1/chat/completions` | OpenAI-compatible chat endpoint (`stream: true/false`, optional `?raw=true` to bypass agent tools). |
+| `POST` | `/api/chat` | Direct JSON chat endpoint routed through the LangChain agent. |
+
+### Examples
+
+**List available models:**
+
 ```bash
 curl http://localhost:8081/v1/models
 ```
 
-#### Chat Completions
+**Non-streaming chat completion:**
+
 ```bash
 curl -X POST http://localhost:8081/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "your-model-name",
-    "messages": [{"role": "user", "content": "What is Northwind database?"}],
+    "model": "llama3.1:8b",
+    "messages": [{"role": "user", "content": "Summarize the key findings from our lab papers."}],
     "stream": false
   }'
 ```
 
-#### Streaming Chat
+**Streaming chat completion (SSE):**
+
 ```bash
 curl -N -X POST http://localhost:8081/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "your-model-name", 
-    "messages": [{"role": "user", "content": "Explain machine learning"}],
+    "model": "llama3.1:8b",
+    "messages": [{"role": "user", "content": "Search products in the Northwind database."}],
     "stream": true
   }'
 ```
 
-## Agent Tools
-
-The AI agent has access to several tools:
-
-1. **LabPaperSearch**: RAG search over PDF documents for research questions
-2. **MSSQLVectorSearch**: Semantic search over embedded database content
-3. **Python_REPL**: Execute Python code for calculations and data analysis
-4. **LLMAnswer**: General purpose text generation and explanations
+---
 
 ## Configuration
 
-Key environment variables in `.env`:
+All runtime settings are loaded via `src/config.py` from `.env`:
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `OLLAMA_BASE_URL` | `http://ollama-alan:11434` | Ollama server endpoint |
+| `OLLAMA_MODEL` | `llama3.1:8b` | Chat / reasoning model ID |
+| `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | Embedding model for Milvus indexing & queries |
+| `OLLAMA_TEMPERATURE` | `0.2` | Sampling temperature |
+| `MILVUS_HOST` | `milvus-standalone-alan` | Milvus host |
+| `MILVUS_PORT` | `19530` | Milvus gRPC port |
+| `PDF_DIRECTORY_PATH` | `data/pdf` | Directory scanned for PDF files |
+| `PDF_COLLECTION_NAME` | `pdf_collection` | Milvus collection for PDF chunks |
+| `SQL_COLLECTION_NAME` | `sql_collection` | Milvus collection for MSSQL embeddings |
+| `MSSQL_SERVER` / `MSSQL_DATABASE` / `MSSQL_USER` / `MSSQL_PASSWORD` | — | Optional Microsoft SQL Server credentials for `scripts/ingest_sql.py` |
+
+---
+
+## Testing
+
+The `tests/` directory contains standalone verification scripts for Milvus collections, agent routing, and end-to-end smoke checks:
 
 ```bash
-# Ollama Configuration
-OLLAMA_BASE_URL=http://ollama:11434
-OLLAMA_MODEL=your-model-name
-OLLAMA_EMBED_MODEL=your-embedding-model
-
-# Milvus Configuration  
-MILVUS_HOST=standalone
-MILVUS_PORT=19530
-COLLECTION_NAME_1=collection-name
-
-# Database Configuration (Optional - for vector embeddings only)
-MSSQL_SERVER=your-sql-server
-MSSQL_DATABASE=your-database
-MSSQL_USER=your-username
-MSSQL_PASSWORD=your-password
+python tests/smoke_test.py
+python tests/test_collection.py
+python tests/test_agent.py
+python tests/test_lab.py
 ```
 
-## Development
-
-### Data Ingestion
-```bash
-# Ingest PDF files into Milvus
-python scripts/ingest_pdfs.py
-
-# Ingest SQL data into Milvus
-python scripts/ingest_sql.py
-```
-
-### Testing
-```bash
-# Run basic tests
-python test_agent.py
-python test_lab.py
-```
-
-## Docker Management Commands
-
-### Complete Reset
-```bash
-docker ps -aq | xargs -r docker rm -f
-docker images -aq | xargs -r docker rmi -f
-docker volume ls -q | xargs -r docker volume rm
-docker system prune --volumes -f
-```
-
-### Service Management
-```bash
-# Rebuild specific service
-docker compose build api
-docker compose up -d api
-
-# Reset Open WebUI
-docker compose down openwebui
-docker compose up -d openwebui
-
-# View logs
-docker logs lab-rag-api-alan
-docker logs openwebui-alan
-```
-
-### Container Status
-```bash
-docker ps --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
-```
+---
 
 ## Troubleshooting
 
-### Common Issues
+<details>
+<summary><strong>Models do not appear in Open WebUI</strong></summary>
 
-1. **Models not showing in Open WebUI**:
-   - Check API endpoint configuration: `OPENAI_API_BASE=http://lab-rag-api-alan:1010`
-   - Verify `/v1/models` endpoint returns valid JSON
-   - Clear browser cache and reload
+- Confirm Open WebUI points to the FastAPI OpenAI adapter URL (e.g., `OPENAI_API_BASE_URL=http://lab-rag-api-alan:1010/v1`).
+- Verify `curl http://localhost:8081/v1/models` returns valid JSON with your `OLLAMA_MODEL`.
+- Hard-refresh the Open WebUI browser tab.
 
-2. **Agent parsing errors**:
-   - Check LLM output format
-   - Verify tool descriptions and system messages
-   - Review agent iteration limits
+</details>
 
-3. **PDF search not working**:
-   - Ensure PDFs are ingested: `python scripts/ingest_pdfs.py`
-   - Check Milvus collection exists
-   - Verify embedding model is loaded
+<details>
+<summary><strong>PDF or SQL search returns no results</strong></summary>
 
-4. **Vector search not working**:
-   - Check Milvus connection settings
-   - Verify data collections exist in Milvus
-   - Review embedding model configuration
+- Confirm ingestion succeeded (`python scripts/ingest_pdfs.py` / `python scripts/ingest_sql.py`).
+- Verify the target collections (`PDF_COLLECTION_NAME`, `SQL_COLLECTION_NAME`) exist in Milvus via `python tests/test_collection.py`.
+- Ensure `OLLAMA_EMBED_MODEL` is pulled in Ollama and matches the dimension (`EMBED_DIM`) used during indexing.
 
-### Logs and Debugging
+</details>
+
+<details>
+<summary><strong>Useful Docker Commands</strong></summary>
+
 ```bash
-# View all service logs
-docker compose logs
+# Rebuild and restart the API container
+docker compose build api && docker compose up -d api
 
-# Follow specific service logs
+# Follow API logs
 docker logs -f lab-rag-api-alan
 
-# Check container health
-docker ps
+# Inspect running containers
+docker ps --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}"
 ```
+
+</details>
+
+---
 
 ## License
 
-This project is licensed under the MIT License.
+Released under the MIT License.
